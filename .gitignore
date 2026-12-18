@@ -1,0 +1,22 @@
+.DS_Store
+
+# 鍵や環境ごとの設定は入れない
+.env
+.env.*
+!.env.example
+.mcp.json
+.claude/settings.local.json
+
+# 一時ファイル
+__pycache__/
+*.tmp
+*.swp
+*~
+
+# ビルドの結果と、手元だけの設定・データ
+build/
+DerivedData/
+xcuserdata/
+Config/Local.xcconfig
+node_modules/
+data/
