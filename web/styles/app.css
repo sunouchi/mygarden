@@ -88,6 +88,8 @@ a {
   outline-offset: 1px;
 }
 /* 書く場所（題名と本文）は、輪の代わりに、カーソルと行の色で示す */
+.pop:focus-visible,
+.pop .content:focus-visible,
 .title:focus-visible,
 .editor .cm-content:focus-visible,
 .editor .cm-editor.cm-focused {
@@ -1090,8 +1092,15 @@ select.popup {
 }
 .homecard .pin {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 1px var(--line-soft);
   color: var(--sub);
 }
 .homecard .info {
@@ -1699,6 +1708,103 @@ textarea.field {
 }
 .field:focus-visible {
   outline-offset: 0;
+}
+.form p.wide {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+/* 設定の「キー」: 操作ごとに、いまのキーを並べる */
+.keylist {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line) inset;
+  overflow: hidden;
+}
+.keygroup {
+  padding: 6px 12px;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.keyrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 40px;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 3px 8px 3px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.keyrow .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keycap {
+  min-width: 76px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--control) inset, var(--shadow-control);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  text-align: center;
+  white-space: nowrap;
+}
+.keycap.is-none {
+  color: var(--faint);
+  font-family: var(--font);
+}
+.keycap.is-rec {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+  color: var(--accent-dark);
+  font-family: var(--font);
+}
+.keyrow.is-changed .keycap:not(.is-rec) {
+  box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-control);
+}
+.keyrow .linkbtn {
+  font-size: 12px;
+}
+.keymsg {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: var(--body);
+}
+.keymsg span {
+  flex: 1;
+  min-width: 200px;
+}
+.keyfoot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px;
+  background: var(--sheet);
+}
+/* 公開の確認: 写真は、押して出す・出さないを切り替えられる */
+.photo[data-nav] {
+  cursor: default;
+  border-radius: 8px;
+}
+.photo[data-nav]:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
 }
 table.keys {
   width: 100%;

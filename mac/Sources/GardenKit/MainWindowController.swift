@@ -15,7 +15,7 @@ private final class DividerView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(white: 0, alpha: 0.1).setFill()
+        NSColor(srgbRed: 0xD9 / 255, green: 0xD9 / 255, blue: 0xD9 / 255, alpha: 1).setFill()
         NSRect(x: bounds.midX.rounded(.down), y: 0, width: 1, height: bounds.height).fill()
     }
 
@@ -34,6 +34,9 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
     private let core: GardenCore
     private let mainView: WKWebView
     private let rightPane = NSView()
+    /// 右ペインの上の帯（画面の側の上の帯と、同じ色・同じ高さ）
+    private let paneBar = NSView()
+    private let paneBarLine = NSView()
     private let divider = DividerView()
     private let tabs = NSSegmentedControl(labels: ["Claude", "ブラウザ"], trackingMode: .selectOne, target: nil, action: nil)
     private let content = NSView()
@@ -51,7 +54,9 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
     public init(core: GardenCore) {
         self.core = core
         mainView = core.makeWebView(.main)
-        browser = BrowserPane(ephemeral: core.ephemeral)
+        // 押せる所に札を出す台本は、画面の側と同じものを、右ペインのブラウザにも入れる
+        let hints = try? String(contentsOf: core.webDir.appendingPathComponent("src/ui/hints.js"), encoding: .utf8)
+        browser = BrowserPane(ephemeral: core.ephemeral, hintsScript: hints)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "mygarden"
         window.titleVisibility = .hidden
@@ -61,7 +66,7 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
         toolbar.showsBaselineSeparator = false
         window.toolbar = toolbar
         window.toolbarStyle = .unified
-        window.backgroundColor = NSColor(srgbRed: 0xEC / 255, green: 0xEC / 255, blue: 0xEA / 255, alpha: 1)
+        window.backgroundColor = .white
         // 画面は明るい配色だけなので、殻（帯・ボタン）も、暗い外観の Mac で明るい側にそろえる
         window.appearance = NSAppearance(named: .aqua)
         window.minSize = NSSize(width: 760, height: 520)
@@ -71,6 +76,7 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
         window.delegate = self
         core.host = self
         mainView.navigationDelegate = self
+        browser.onEscape = { [weak self] in self?.backToBody(from: "browser") }
         build()
         window.center()
         window.setFrameAutosaveName("MyGardenMain")
@@ -84,13 +90,21 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
 
     private func build() {
         guard let root = window?.contentView else { return }
-        for v in [mainView, rightPane, divider, tabs, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        for v in [mainView, rightPane, paneBar, paneBarLine, divider, tabs, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
         root.addSubview(mainView)
         root.addSubview(rightPane)
         root.addSubview(divider)
 
+        // 色は、画面の側（web/styles/app.css の --panel・--bar・--line）と同じにする
+        let gray = { (v: CGFloat) in NSColor(srgbRed: v / 255, green: v / 255, blue: v / 255, alpha: 1).cgColor }
         rightPane.wantsLayer = true
-        rightPane.layer?.backgroundColor = NSColor.white.cgColor
+        rightPane.layer?.backgroundColor = NSColor(srgbRed: 0xF6 / 255, green: 0xF6 / 255, blue: 0xF7 / 255, alpha: 1).cgColor
+        paneBar.wantsLayer = true
+        paneBar.layer?.backgroundColor = gray(0xF2)
+        paneBarLine.wantsLayer = true
+        paneBarLine.layer?.backgroundColor = gray(0xD9)
+        rightPane.addSubview(paneBar)
+        rightPane.addSubview(paneBarLine)
         tabs.selectedSegment = 0
         tabs.target = self
         tabs.action = #selector(tabChanged)
@@ -125,6 +139,14 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
             divider.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             divider.centerXAnchor.constraint(equalTo: rightPane.leadingAnchor),
             divider.widthAnchor.constraint(equalToConstant: 9),
+            paneBar.topAnchor.constraint(equalTo: rightPane.topAnchor),
+            paneBar.leadingAnchor.constraint(equalTo: rightPane.leadingAnchor),
+            paneBar.trailingAnchor.constraint(equalTo: rightPane.trailingAnchor),
+            paneBar.heightAnchor.constraint(equalToConstant: barHeight),
+            paneBarLine.bottomAnchor.constraint(equalTo: paneBar.bottomAnchor),
+            paneBarLine.leadingAnchor.constraint(equalTo: rightPane.leadingAnchor),
+            paneBarLine.trailingAnchor.constraint(equalTo: rightPane.trailingAnchor),
+            paneBarLine.heightAnchor.constraint(equalToConstant: 1),
             tabs.centerYAnchor.constraint(equalTo: rightPane.topAnchor, constant: barHeight / 2),
             tabs.centerXAnchor.constraint(equalTo: rightPane.centerXAnchor),
             close.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
@@ -152,6 +174,8 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
     }
 
     private func fill(_ view: NSView) {
+        // もう出ているなら、付け直さない（同じタブへ移り直すたびに、ページがちらつくため）
+        if content.subviews.count == 1, content.subviews.first === view { return }
         for v in content.subviews { v.removeFromSuperview() }
         view.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(view)
@@ -177,6 +201,8 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
             if let v = claudeView {
                 fill(v)
                 window?.makeFirstResponder(v)
+                // ページの中の入力欄へ入らせる
+                core.emit(.claude, "focus")
             }
         }
     }
@@ -216,6 +242,50 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
     public func openInBrowser(_ url: URL) {
         showPane(tab: "browser", toggle: false)
         browser.open(url)
+        // 開いたページの側へ移る（続けて、キーで流して読める。Esc で本文へ戻る）
+        window?.makeFirstResponder(browser.webView)
+    }
+
+    public func focusArea(_ target: String) {
+        switch target {
+        case "main": window?.makeFirstResponder(mainView)
+        case "claude": showPane(tab: "claude", toggle: false)
+        case "browser": showPane(tab: "browser", toggle: false)
+        case "address":
+            showPane(tab: "browser", toggle: false)
+            browser.focusField()
+        default: showPane(tab: currentTab, toggle: false)
+        }
+    }
+
+    public func browserAction(_ action: String) {
+        if action == "address" { return focusArea("address") }
+        browser.perform(action)
+    }
+
+    public func showHints(in target: String) {
+        guard !rightPane.isHidden else { return }
+        if target == "browser" {
+            browser.toggleHints()
+        } else {
+            core.emit(.claude, "hints")
+        }
+    }
+
+    /// 右ペインから、ノートの本文へ戻る（Esc）
+    private func backToBody(from: String) {
+        window?.makeFirstResponder(mainView)
+        core.emit(.main, "menu", ["command": "focusBody", "from": from])
+    }
+
+    /// いま、文字を打つ先がどこにあるか。main: ノートの画面、claude・browser: 右ペインのページ、address: ブラウザのアドレス欄
+    public func focusedArea() -> String {
+        guard let r = window?.firstResponder as? NSView else { return "other" }
+        if r === mainView || r.isDescendant(of: mainView) { return "main" }
+        if let c = claudeView, r === c || r.isDescendant(of: c) { return "claude" }
+        if r === browser.webView || r.isDescendant(of: browser.webView) { return "browser" }
+        if r.isDescendant(of: browser) { return "address" }
+        return "other"
     }
 
     public func pickVault(completion: @escaping (URL?) -> Void) {
@@ -258,6 +328,16 @@ public final class MainWindowController: NSWindowController, GardenHost, WKNavig
     }
 
     public var browserURL: URL? { browser.webView.url }
+
+    /// 右ペインのブラウザに出ている札の文字（確かめるための道具が使う）
+    public func browserHintLabels(_ done: @escaping ([String]) -> Void) {
+        browser.hintLabels(done)
+    }
+
+    /// 右ペインの画面（確かめるための道具が使う）
+    public var paneWebView: WKWebView? {
+        rightPane.isHidden ? nil : (currentTab == "browser" ? browser.webView : claudeView)
+    }
 
     /// いま見えている画面
     public var visibleWebViews: [WKWebView] {

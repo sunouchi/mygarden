@@ -108,11 +108,29 @@ export function openPop(content, { cls = '', onClose } = {}) {
     },
   }, pop)
   const previous = document.activeElement
+  const focusables = () =>
+    [...pop.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && !el.hidden && el.getClientRects().length)
   function onKey(e) {
-    if (e.key === 'Escape' && !isComposingKey(e)) {
+    if (isComposingKey(e)) return
+    if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
       close()
+    } else if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Tab は、窓の中の押せる所だけを、順に回る
+      const items = focusables()
+      e.preventDefault()
+      if (!items.length) return
+      const a = document.activeElement
+      let i = items.indexOf(a)
+      let next
+      if (i >= 0) next = e.shiftKey ? i - 1 : i + 1
+      else {
+        // 押せる所に居ないとき（窓の中身に居るとき）は、そこから見て次・前の所へ
+        i = items.findIndex((el) => a && a.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+        next = e.shiftKey ? (i < 0 ? items.length : i) - 1 : i < 0 ? 0 : i
+      }
+      items[(next + items.length) % items.length].focus()
     }
   }
   function close() {
@@ -126,6 +144,13 @@ export function openPop(content, { cls = '', onClose } = {}) {
   document.addEventListener('keydown', onKey, true)
   root.append(scrim)
   openPop.current = { el: pop, close }
+  // 開いた側が行き先を決めなかったら、窓の中身へ入る（うしろのノートに、字が入らないように。矢印で流せるように）
+  queueMicrotask(() => {
+    if (!scrim.isConnected || pop.contains(document.activeElement)) return
+    const target = pop.querySelector('.content') ?? pop
+    target.tabIndex = -1
+    target.focus({ preventScroll: true })
+  })
   return openPop.current
 }
 openPop.current = null

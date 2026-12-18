@@ -4,6 +4,7 @@
 import { call, on } from './bridge.js'
 import { MarkdownIt } from '../vendor/core.js'
 import { h, add, clear, isComposingKey, icon } from './ui/dom.js'
+import './ui/hints.js'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -68,6 +69,24 @@ const el = {
   status: h('span.status'),
 }
 
+/** ノートで選んだ文を、引用として入力欄に入れる */
+async function takeQuote() {
+  const r = await call('claude.takeQuote').catch(() => null)
+  const text = r && r.text ? String(r.text).trim() : ''
+  if (text) {
+    const quoted = text
+      .split('\n')
+      .map((line) => '> ' + line)
+      .join('\n')
+    const before = el.input.value.replace(/\s+$/, '')
+    el.input.value = (before ? before + '\n\n' : '') + quoted + '\n\n'
+    fit()
+  }
+  el.input.focus()
+  el.input.setSelectionRange(el.input.value.length, el.input.value.length)
+  el.input.scrollTop = el.input.scrollHeight
+}
+
 function build() {
   const root = document.getElementById('claude')
   add(clear(root), 
@@ -76,6 +95,12 @@ function build() {
     h('div.composer', null, el.ctx, el.input, h('div.row', null, el.status, h('span.grow'), el.stop, el.send)),
   )
   el.input.addEventListener('input', fit)
+  // Esc: ノートの本文へ戻る（日本語の変換の途中と、札を出しているときは、そちらの Esc）
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || isComposingKey(e) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    e.preventDefault()
+    call('app.focusMain').catch(() => {})
+  })
   el.input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) {
       e.preventDefault()
@@ -279,8 +304,16 @@ on('context', (ev) => {
   state.context = { title: ev.title ?? null, path: ev.path ?? null }
   renderContext()
 })
+// キーで右ペインへ移ってきた: 入力欄へ入る
+on('focus', () => el.input.focus())
+// ノートで選んだ文が、引用として届いた
+on('quote', () => takeQuote())
+// 押せる所に、札を出す・しまう
+on('hints', () => globalThis.__gardenHints.toggle())
 
 build()
+// 開いたばかりのときは、入力欄へ入る。届いている引用があれば、入れる
+takeQuote()
 call('pane.getContext')
   .then((c) => {
     if (c) state.context = { title: c.title ?? null, path: c.path ?? null }

@@ -20,6 +20,12 @@ public final class Prefs {
         set { defaults.set(newValue, forKey: "paneWidth") }
     }
 
+    /// キーの割り当てのうち、この Mac で変えた分（操作の名前 → キーの並び）。保管庫が変わっても同じ
+    public var keyOverrides: [String: [String]] {
+        get { (defaults.dictionary(forKey: "keys") as? [String: [String]]) ?? [:] }
+        set { defaults.set(newValue, forKey: "keys") }
+    }
+
     /// 保管庫ごとの設定
     public func get(for vault: String) -> [String: Any] {
         guard let data = defaults.data(forKey: "prefs." + vault), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }

@@ -205,7 +205,11 @@ export function openGraph(app) {
         else app.openTitle(n.title)
       }
       g.addEventListener('click', go)
-      g.addEventListener('keydown', (e) => e.key === 'Enter' && go())
+      g.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) return
+        e.preventDefault()
+        go()
+      })
       add(svg, g)
     }
     // 動かす・拡大する
@@ -246,4 +250,6 @@ export function openGraph(app) {
     add(clear(box), svg)
   }
   draw()
+  // 開いたら、いまのノートの点（無ければ、はじめの点）に居る。矢印で動き、Enter で開く
+  ;(box.querySelector('.node.is-center') ?? box.querySelector('.node'))?.focus({ preventScroll: true })
 }

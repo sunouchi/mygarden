@@ -150,13 +150,15 @@ final class ShellRunner {
         core.ephemeral = true
         core.logHandler = { FileHandle.standardError.write(Data(("[画面] " + $0 + "\n").utf8)) }
         if let vault = options["--vault"] { core.openVault(URL(fileURLWithPath: vault)) }
-        let menu = menuOwner.buildMenu()
-        NSApp.mainMenu = menu
+        // メニューの中身（操作とキー）は、画面の側の台帳から来る。アプリと同じつなぎ方にする
+        NSApp.mainMenu = menuOwner.buildMenu()
+        core.onMenuSpec = { [weak self] spec in
+            guard let self else { return }
+            NSApp.mainMenu = self.menuOwner.buildMenu(spec: spec)
+        }
         controller = MainWindowController(core: core)
         controller.window?.setFrame(NSRect(x: -30000, y: -30000, width: width, height: height), display: true)
         controller.window?.orderBack(nil)
-        print("[メニュー]")
-        dump(menu, "  ")
         DispatchQueue.main.asyncAfter(deadline: .now() + limit) { die("時間切れ") }
         after(2.0) { self.next() }
     }
@@ -170,7 +172,8 @@ final class ShellRunner {
             var key = ""
             if !item.keyEquivalent.isEmpty {
                 let m = item.keyEquivalentModifierMask
-                key = "  " + (m.contains(.control) ? "⌃" : "") + (m.contains(.option) ? "⌥" : "") + (m.contains(.shift) ? "⇧" : "") + (m.contains(.command) ? "⌘" : "") + item.keyEquivalent.uppercased()
+                let names = ["\u{08}": "⌫", "\u{7F}": "⌦", "\r": "↩", "\t": "⇥", " ": "Space"]
+                key = "  " + (m.contains(.control) ? "⌃" : "") + (m.contains(.option) ? "⌥" : "") + (m.contains(.shift) ? "⇧" : "") + (m.contains(.command) ? "⌘" : "") + (names[item.keyEquivalent] ?? item.keyEquivalent.uppercased())
             }
             if item.submenu == nil || !indent.isEmpty { print(indent + item.title + key + (item.isHidden ? "（メニューには出さない）" : "")) } else { print(indent + item.title) }
             if let sub = item.submenu { dump(sub, indent + "  ") }
@@ -181,6 +184,9 @@ final class ShellRunner {
         step += 1
         switch step {
         case 1:
+            print("[メニュー]")
+            if let menu = NSApp.mainMenu { dump(menu, "  ") }
+            print("[居場所] \(controller.focusedArea())")
             print("[並び 1] \(controller.layoutSummary)")
             shoot("1-main") {
                 self.controller.showPane(tab: "claude", toggle: false)
@@ -188,21 +194,65 @@ final class ShellRunner {
             }
         case 2:
             print("[並び 2] \(controller.layoutSummary)")
-            shoot("2-claude") {
-                guard let url = URL(string: options["--url"] ?? "https://example.com/") else { return self.next() }
-                self.controller.openInBrowser(url)
-                self.after(4.0) { self.next() }
+            print("[居場所] 右ペインの Claude を出したあと: \(controller.focusedArea())")
+            // 右ペインの Claude で、札を出す → Esc で本文へ戻る
+            controller.showHints(in: "claude")
+            after(0.5) {
+                self.paneJS("return (globalThis.__gardenHints ? globalThis.__gardenHints.labels() : []).join(' ')") { labels in
+                    print("[札] Claude の画面: \(labels.isEmpty ? "出ていない" : labels)")
+                    self.shoot("2-claude") {
+                        self.controller.showHints(in: "claude")
+                        self.paneJS("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); return ''") { _ in
+                            self.after(0.4) {
+                                print("[居場所] Claude の画面で esc のあと: \(self.controller.focusedArea())")
+                                self.controller.focusArea("pane")
+                                print("[居場所] 右ペインへ移る（⌘3 と同じ）: \(self.controller.focusedArea())")
+                                guard let url = URL(string: options["--url"] ?? "https://example.com/") else { return self.next() }
+                                self.controller.openInBrowser(url)
+                                self.after(4.0) { self.next() }
+                            }
+                        }
+                    }
+                }
             }
         case 3:
             print("[並び 3] \(controller.layoutSummary) 開いたページ: \(controller.browserURL?.absoluteString ?? "なし")")
-            shoot("3-browser") {
-                self.controller.showPane(tab: "browser", toggle: true)
-                self.after(0.8) { self.next() }
+            print("[居場所] リンクを開いたあと: \(controller.focusedArea())")
+            controller.browserAction("address")
+            print("[居場所] アドレス欄へ（⌘L と同じ）: \(controller.focusedArea())")
+            controller.focusArea("browser")
+            print("[居場所] ブラウザのページへ: \(controller.focusedArea())")
+            // 開いたページで、札を出す → Esc で本文へ戻る
+            controller.showHints(in: "browser")
+            after(0.6) {
+                self.controller.browserHintLabels { labels in
+                    print("[札] 開いたページ: \(labels.isEmpty ? "出ていない" : labels.joined(separator: " "))")
+                    self.shoot("3-browser") {
+                        if !labels.isEmpty { self.controller.showHints(in: "browser") }
+                        self.paneJS("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); return typeof globalThis.__gardenHints") { seen in
+                            // 開いたページの台本からは、札の仕組みが見えないこと
+                            print("[札] 開いたページの台本から見える札の仕組み: \(seen == "undefined" ? "見えない" : seen)")
+                            self.after(0.4) {
+                                print("[居場所] 開いたページで esc のあと: \(self.controller.focusedArea())")
+                                self.controller.showPane(tab: "browser", toggle: true)
+                                self.after(0.8) { self.next() }
+                            }
+                        }
+                    }
+                }
             }
         default:
             print("[並び 4] \(controller.layoutSummary)")
             core.shutdown()
             exit(0)
+        }
+    }
+
+    /// 右ペインの画面で、文を動かす（ページの台本と同じ場所で）
+    func paneJS(_ js: String, _ done: @escaping (String) -> Void) {
+        guard let view = controller.paneWebView else { return done("") }
+        view.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { result in
+            if case .success(let value) = result { done(value as? String ?? "") } else { done("") }
         }
     }
 
