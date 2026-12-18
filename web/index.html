@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- ノートの中身が、画面の上でプログラムとして動かないようにする。外のサーバーからは、何も読み込まない -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' garden:; script-src 'self' garden:; style-src 'self' garden: 'unsafe-inline'; img-src 'self' garden: data: blob:; connect-src 'self' garden:; frame-src 'self' garden:; object-src 'none'; base-uri 'none'"
+    />
+    <title>mygarden</title>
+    <link rel="stylesheet" href="./styles/app.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="overlay"></div>
+    <div id="toasts" aria-live="polite"></div>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

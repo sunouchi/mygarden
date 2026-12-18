@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><filter id="i5-sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="14"/></filter>
+</defs>
+<rect x="100" y="116" width="824" height="824" rx="185" fill="#000" opacity="0.22" filter="url(#i5-sh)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="#EFEDE6"/>
+<rect x="190" y="190" width="300" height="260" rx="28" fill="#A9BFA8"/>
+<rect x="190" y="474" width="300" height="360" rx="28" fill="#22302B"/>
+<rect x="514" y="190" width="320" height="370" rx="28" fill="#22302B"/>
+<rect x="514" y="584" width="150" height="250" rx="28" fill="#A9BFA8"/>
+<rect x="688" y="584" width="146" height="250" rx="28" fill="#22302B"/>
+<circle cx="674" cy="375" r="105" fill="#E0A030"/>
+</svg>

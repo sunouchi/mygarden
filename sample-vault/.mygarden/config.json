@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "pinned": [
+    "はじめに",
+    "デジタルガーデン"
+  ],
+  "exclude": [],
+  "attachments": "images",
+  "site": {
+    "title": "ノート",
+    "basePath": "/notes/",
+    "url": "https://example.com",
+    "language": "ja"
+  }
+}
