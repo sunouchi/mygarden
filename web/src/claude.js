@@ -3,7 +3,7 @@
 
 import { call, on } from './bridge.js'
 import { MarkdownIt } from '../vendor/core.js'
-import { h, add, clear, isComposingKey } from './ui/dom.js'
+import { h, add, clear, isComposingKey, icon } from './ui/dom.js'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -62,8 +62,8 @@ const state = {
 const el = {
   log: h('div.log2', { role: 'log', 'aria-live': 'polite' }),
   ctx: h('button.ctx', { title: 'いま開いているノートを、相談に添える・添えない', onclick: () => toggleNote() }),
-  input: h('textarea', { rows: 1, placeholder: 'ノートについて相談する', 'aria-label': 'Claude への相談', spellcheck: 'false' }),
-  send: h('button.btn.accent.small', { onclick: () => submit() }, '送る'),
+  input: h('textarea', { rows: 2, placeholder: 'Claude に相談する', 'aria-label': 'Claude への相談', spellcheck: 'false' }),
+  send: h('button.send', { 'aria-label': '送る', title: '送る（Enter）', onclick: () => submit() }, icon('send')),
   stop: h('button.btn.small', { hidden: true, onclick: () => stop() }, '止める'),
   status: h('span.status'),
 }
@@ -71,10 +71,9 @@ const el = {
 function build() {
   const root = document.getElementById('claude')
   add(clear(root), 
-    h('header', null, h('h1', null, 'Claude'), h('span.grow'), h('button.linkbtn', { onclick: () => reset() }, '新しい相談')),
+    h('header', null, icon('lock'), h('span.readonly', null, '保管庫を読むだけ。ノートは書き換えません'), h('span.grow'), h('button.linkbtn', { onclick: () => reset() }, '新しい相談')),
     el.log,
     h('div.composer', null, el.ctx, el.input, h('div.row', null, el.status, h('span.grow'), el.stop, el.send)),
-    h('p.foot', null, 'Claude は、保管庫を読んで調べるだけです。ノートは書き換えません。'),
   )
   el.input.addEventListener('input', fit)
   el.input.addEventListener('keydown', (e) => {

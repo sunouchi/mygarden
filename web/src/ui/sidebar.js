@@ -1,6 +1,13 @@
 // 左の一覧: ピン留め・最近・すべて。フォルダの木は出さない。
 
-import { h, add, clear } from './dom.js'
+import { h, add, clear, icon } from './dom.js'
+
+/** 書類のアイコン（一覧の行の頭に置く） */
+function docIcon() {
+  const el = icon('doc')
+  el.classList.add('doc')
+  return el
+}
 
 export function renderSidebar(app, mount) {
   const garden = app.garden
@@ -9,8 +16,9 @@ export function renderSidebar(app, mount) {
     h(
       'button.sideitem' + (n.path === currentPath ? '.is-current' : ''),
       { onclick: () => app.openNote(n.path), title: n.title },
-      h('i.dot' + (n.publish ? '' : '.off')),
+      docIcon(),
       h('span', null, n.title),
+      n.publish ? h('i.dot', { title: '公開する' }) : null,
     )
   const pinned = (app.config.pinned ?? []).map((t) => garden.byTitle(t)).filter(Boolean)
   const recent = app.recent

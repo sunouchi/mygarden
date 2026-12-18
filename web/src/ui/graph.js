@@ -116,7 +116,15 @@ export function openGraph(app) {
   )
   const pop = openPop(
     [
-      h('header', null, h('h1', null, 'つながりの図'), hasNote ? scopeSeg : null, hasNote ? depthSeg : null, h('button.iconbtn', { 'aria-label': '閉じる', onclick: () => pop.close() }, icon('close'))),
+      h(
+        'header',
+        null,
+        h('h1', null, 'つながりの図'),
+        hasNote ? scopeSeg : null,
+        hasNote ? depthSeg : null,
+        h('span.spacer'),
+        h('button.btn', { 'aria-label': 'つながりの図を閉じる', title: '閉じる（Esc）', onclick: () => pop.close() }, '閉じる'),
+      ),
       box,
       h('footer', null, count, h('span', { style: { fontSize: '12px', color: 'var(--sub)' } }, '点を押すと、そのノートを開く。ドラッグで動かし、スクロールで拡大・縮小')),
     ],
@@ -135,7 +143,8 @@ export function openGraph(app) {
       edges = edges.filter((e) => keep.has(e.source) && keep.has(e.target))
       note = '（多いので、つながりの多い 900 個だけ）'
     }
-    const placed = layout(nodes, edges)
+    // 点を、題名を入れた丸い札で描く。札が重ならないよう、置き場所を横に広げる
+    const placed = layout(nodes, edges).map((n) => ({ ...n, x: n.x * 1.9, y: n.y * 1.35 }))
     const at = new Map(placed.map((n) => [n.id, n]))
     count.textContent = `ノートと行き先 ${nodes.length}・つながり ${edges.length} ${note}`
     let minX = -200
@@ -143,8 +152,8 @@ export function openGraph(app) {
     let minY = -140
     let maxY = 140
     for (const n of placed) {
-      minX = Math.min(minX, n.x - 70)
-      maxX = Math.max(maxX, n.x + 70)
+      minX = Math.min(minX, n.x - 110)
+      maxX = Math.max(maxX, n.x + 110)
       minY = Math.min(minY, n.y - 30)
       maxY = Math.max(maxY, n.y + 44)
     }
@@ -167,15 +176,28 @@ export function openGraph(app) {
     for (const e of edges) {
       const a = at.get(e.source)
       const b = at.get(e.target)
-      if (a && b) add(svg, s('line', { class: 'edge', x1: a.x, y1: a.y, x2: b.x, y2: b.y }))
+      // まだ無いノートへの線は、破線にする
+      const toMissing = [a, b].some((x) => x && !x.exists && x.kind !== 'tag')
+      if (a && b) add(svg, s('line', { class: 'edge' + (toMissing ? ' is-missing' : ''), x1: a.x, y1: a.y, x2: b.x, y2: b.y }))
     }
     for (const n of placed) {
       const r = n.center ? 11 : Math.min(10, 4 + Math.sqrt(n.degree) * 1.6)
       const cls = 'node' + (n.center ? ' is-center' : '') + (n.exists ? '' : n.kind === 'tag' ? ' is-tag' : ' is-missing')
       const g = s('g', { class: cls, transform: `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})`, tabindex: '0', role: 'link' })
       const label = (n.kind === 'tag' && !n.exists ? '#' : '') + n.title
-      add(g, s('title', null, label), s('circle', { r }))
-      if (showAll || n.center || n.degree >= 4) add(g, s('text', { 'text-anchor': 'middle', y: r + 14 }, label.length > 18 ? label.slice(0, 17) + '…' : label))
+      const shown = label.length > 18 ? label.slice(0, 17) + '…' : label
+      add(g, s('title', null, label))
+      if (showAll || n.center) {
+        // 題名を入れた札（幅は字数から見積もる）
+        const fs = n.center ? 13 : 12
+        const w = [...shown].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 255 ? fs : fs * 0.58), 0) + 28
+        const ht = n.center ? 30 : 26
+        add(g, s('rect', { x: -w / 2, y: -ht / 2, width: w, height: ht, rx: ht / 2 }), s('text', { 'text-anchor': 'middle', y: 0 }, shown))
+      } else {
+        // 点が多いときは、小さな丸。つながりの多い点だけ、題名を下に添える
+        add(g, s('circle', { r }))
+        if (n.degree >= 4) add(g, s('text', { class: 'outside', 'text-anchor': 'middle', y: r + 14 }, shown))
+      }
       const go = () => {
         pop.close()
         if (n.path) app.openNote(n.path)

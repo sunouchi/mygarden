@@ -74,14 +74,14 @@ class App {
       'header.topbar',
       null,
       this.el.sidebarBtn,
-      this.el.backBtn,
-      this.el.fwdBtn,
+      h('div.nav', null, this.el.backBtn, this.el.fwdBtn),
       this.el.homeBtn,
-      h('div.mid', null, h('button.searchpill', { onclick: () => this.run('switcher') }, h('span', null, 'ノートを開く・作る'), h('kbd', null, '⌘K'))),
+      h('div.mid'),
       this.el.saveState,
       h('button.iconbtn', { 'aria-label': '新しいノート', title: '新しいノート（⌘N）', onclick: () => this.run('new') }, icon('plus')),
+      h('button.searchpill', { title: 'ノートを開く・作る（⌘K）', onclick: () => this.run('switcher') }, icon('search'), h('span', null, 'ノートを開く・作る'), h('kbd', null, '⌘K')),
       this.el.graphBtn,
-      h('button.btn.primary', { title: '公開する（⌘⇧U）', onclick: () => this.run('publish') }, '公開する'),
+      h('button.btn', { title: '公開する（⌘⇧U）', onclick: () => this.run('publish') }, '公開する'),
       this.el.paneBtn,
     )
     if (isNative) {
@@ -155,6 +155,7 @@ class App {
       h(
         'div.welcome',
         null,
+        h('div.appmark', null, icon('garden')),
         h('h1', null, 'mygarden'),
         h('p', null, 'ノートを入れたフォルダ（保管庫）を選ぶと、そこにある Markdown のノートを開いて書けます。Obsidian の保管庫も、そのまま開けます。'),
         error ? h('p.propserror', null, error) : null,

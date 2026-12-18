@@ -1,7 +1,7 @@
-/* 右ペインの Claude */
+/* 右ペインの Claude。Mac の標準の作り（薄い灰色の地、青い吹き出し）に合わせる */
 
 body.claude {
-  background: var(--paper);
+  background: var(--panel);
   overflow: hidden;
 }
 #claude {
@@ -9,41 +9,45 @@ body.claude {
   display: flex;
   flex-direction: column;
 }
+/* 上: 読むだけであることの知らせと、新しい相談 */
 #claude > header {
   flex: none;
-  height: 44px;
-  padding: 0 16px;
+  min-height: 40px;
+  padding: 10px 16px 4px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  border-bottom: 1px solid var(--line);
-}
-#claude > header h1 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.grow {
-  flex: 1;
-}
-.linkbtn {
+  gap: 6px;
   font-size: 12px;
   color: var(--sub);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+}
+#claude > header svg {
+  width: 14px;
+  height: 14px;
+}
+#claude > header .readonly {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.linkbtn {
+  flex: none;
+  font-size: 12px;
+  color: var(--accent);
+  border-radius: 4px;
 }
 .linkbtn:hover {
-  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .log2 {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 16px 8px;
+  padding: 10px 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   -webkit-user-select: text;
   user-select: text;
   cursor: auto;
@@ -52,7 +56,7 @@ body.claude {
   margin: auto 0;
   color: var(--sub);
   font-size: 13px;
-  line-height: 1.8;
+  line-height: 1.7;
 }
 .hello p {
   margin: 0 0 12px;
@@ -67,27 +71,30 @@ body.claude {
 .hello li button {
   width: 100%;
   text-align: left;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--control) inset, var(--shadow-control);
   font-size: 13px;
   color: var(--ink);
 }
 .hello li button:hover {
-  border-color: var(--ink);
+  background: #fafafa;
 }
 .msg {
   font-size: 14px;
   line-height: 1.8;
   overflow-wrap: anywhere;
+  color: var(--ink);
 }
+/* 自分の問い: 青い吹き出し */
 .msg.me {
   align-self: flex-end;
-  max-width: 88%;
-  padding: 8px 12px;
-  border-radius: 12px 12px 3px 12px;
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line) inset;
+  max-width: 86%;
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--accent);
+  color: #fff;
 }
 .msg.me p {
   margin: 0;
@@ -95,10 +102,21 @@ body.claude {
 }
 .msg.me .with {
   display: block;
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--sub);
+  font-size: 11px;
+  opacity: 0.8;
   margin-bottom: 2px;
+}
+/* 答えの始まりに「Claude」と添える */
+.msg.me + .msg.ai::before,
+.msg.me + .tool::before {
+  content: 'Claude';
+  display: block;
+  flex-basis: 100%;
+  margin-bottom: 6px;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
 }
 .msg.ai > :first-child {
   margin-top: 0;
@@ -107,7 +125,7 @@ body.claude {
   margin-bottom: 0;
 }
 .msg.ai p {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
 }
 .msg.ai h1,
 .msg.ai h2,
@@ -115,12 +133,12 @@ body.claude {
 .msg.ai h4 {
   margin: 14px 0 4px;
   font-size: 14px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.5;
 }
 .msg.ai ul,
 .msg.ai ol {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   padding-left: 1.4em;
 }
 .msg.ai li > ul,
@@ -130,22 +148,23 @@ body.claude {
 .msg.ai blockquote {
   margin: 6px 0;
   padding-left: 12px;
-  border-left: 3px solid var(--ink);
+  border-left: 3px solid var(--line);
   color: var(--sub);
 }
 .msg.ai code {
   font-family: var(--mono);
   font-size: 0.86em;
   padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--line) inset;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line-soft) inset;
 }
 .msg.ai pre {
   margin: 8px 0;
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--panel);
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line-soft) inset;
   overflow-x: auto;
   line-height: 1.6;
 }
@@ -159,6 +178,7 @@ body.claude {
   border-collapse: collapse;
   font-size: 13px;
   margin: 8px 0;
+  background: #fff;
 }
 .msg.ai th,
 .msg.ai td {
@@ -167,31 +187,32 @@ body.claude {
 }
 .msg.ai a {
   color: var(--accent);
-  text-decoration: none;
-  cursor: pointer;
-}
-.msg.ai a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+  cursor: pointer;
+  border-radius: 3px;
 }
 .msg.ai a.notelink {
-  font-weight: 700;
+  font-weight: 400;
 }
 .msg.err {
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--missing-soft);
-  border: 1px dashed var(--missing);
+  box-shadow: 0 0 0 1px rgba(196, 54, 27, 0.35) inset;
   color: var(--missing);
   font-size: 13px;
   white-space: pre-wrap;
 }
+/* 読んだノート・探したもの: 小さな札 */
 .tool {
+  align-self: flex-start;
+  max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
+  gap: 2px 8px;
+  font-size: 12px;
   color: var(--sub);
   line-height: 1.5;
 }
@@ -201,80 +222,119 @@ body.claude {
 .tool .what::before {
   content: '';
   display: inline-block;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   margin-right: 7px;
   border-radius: 50%;
   background: var(--accent);
-  vertical-align: 2px;
+  vertical-align: 1px;
 }
 .tool .detail {
+  max-width: 100%;
+  padding: 0 9px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line) inset;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
 }
+.tool .detail:empty {
+  display: none;
+}
+/* 下: 入力欄と、丸い送るボタン */
 .composer {
   flex: none;
-  margin: 8px 12px 0;
-  padding: 10px 12px 8px;
-  border-radius: 14px;
-  background: var(--paper);
-  box-shadow: 0 0 0 1px var(--line), 0 8px 20px -12px rgba(22, 22, 26, 0.35);
+  margin: 0;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.composer:focus-within {
-  box-shadow: 0 0 0 1.5px var(--ink), 0 8px 20px -12px rgba(22, 22, 26, 0.35);
-}
 .composer textarea {
   width: 100%;
+  min-height: 64px;
   border: 0;
-  outline: 0;
+  border-radius: 10px;
   resize: none;
-  background: none;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--control) inset;
   font-size: 14px;
-  line-height: 1.7;
-  padding: 0;
+  line-height: 1.6;
+  padding: 10px 12px;
   max-height: 180px;
   -webkit-user-select: text;
   user-select: text;
+}
+.composer textarea::placeholder {
+  color: var(--faint);
+}
+.composer textarea:focus-visible {
+  outline-offset: 0;
 }
 .composer .row {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: nowrap;
 }
 .composer .status {
-  font-family: var(--mono);
   font-size: 11px;
   color: var(--sub);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.send {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(10, 100, 216, 0.4);
+}
+.send:hover {
+  background: var(--accent-dark);
+}
+.send svg {
+  stroke-width: 2;
 }
 .ctx {
   align-self: flex-start;
   max-width: 100%;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 1px 10px;
+  border-radius: 11px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ctx.is-off {
-  background: var(--panel);
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line) inset;
   color: var(--faint);
   text-decoration: line-through;
 }
-.foot {
-  flex: none;
-  margin: 0;
-  padding: 8px 16px 12px;
-  font-size: 11px;
-  color: var(--faint);
-  text-align: center;
+
+/* 送るボタンは、入力欄の右下の中に置く */
+.composer textarea {
+  padding-bottom: 40px;
+}
+.composer .row {
+  position: relative;
+  margin-top: -44px;
+  padding: 0 8px 8px 12px;
+  pointer-events: none;
+}
+.composer .row > * {
+  pointer-events: auto;
 }
