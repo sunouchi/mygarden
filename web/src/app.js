@@ -13,6 +13,9 @@ import { renderSidebar } from './ui/sidebar.js'
 import { openGraph } from './ui/graph.js'
 import { openPublish } from './ui/publish.js'
 import { openSettings, openHelp } from './ui/settings.js'
+import { COMMANDS, Keymap, keyFromEvent, commandById } from './core/keys.js'
+import { moveFocus, focusFirst, keepFocus } from './ui/nav.js'
+import './ui/hints.js'
 
 export const DEFAULT_CONFIG = {
   version: 1,
@@ -23,6 +26,14 @@ export const DEFAULT_CONFIG = {
 }
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+const hints = globalThis.__gardenHints
+/** 札を出す所に足すもの: 本文の中のリンク・タグ・やることの印 */
+const HINT_EXTRA = '.cm-content [data-link], .cm-content [data-href], .cm-content [data-tag], .cm-check'
+/** 重ねた窓を開いたままで受ける操作 */
+const KEEP_POP = new Set(['switcher', 'search', 'palette', 'hints', 'pane', 'browser', 'focusPane', 'browserAddress', 'browserReload', 'browserBack', 'browserForward', 'browserExternal'])
+/** 右ペインに居たままで受ける操作（ほかは、先にこちらの画面へ移る） */
+const STAY = new Set(['hints', 'pane', 'browser', 'focusPane', 'browserAddress', 'browserReload', 'browserBack', 'browserForward', 'browserExternal', 'quote', 'back', 'forward', 'sidebar', 'togglePublish', 'toggleImage', 'pin', 'reload', 'reveal'])
+const NAV_KEYS = new Set(['up', 'down', 'left', 'right', 'home', 'end'])
 
 class App {
   constructor() {
@@ -40,6 +51,10 @@ class App {
     this.sidebarOpen = localStorage.getItem('mygarden.sidebar') === '1'
     this.homeSort = localStorage.getItem('mygarden.sort') || 'updated'
     this.loading = null
+    /** キーの割り当て（この Mac で変えた分を、初めの割り当てに重ねたもの） */
+    this.keymap = new Keymap()
+    /** 最後に使ったのが、キーか、マウスか */
+    this.lastInput = 'mouse'
   }
 
   // ---- はじめに ----
@@ -48,24 +63,58 @@ class App {
     document.documentElement.classList.toggle('is-native', isNative)
     this.buildChrome()
     document.addEventListener('keydown', (e) => this.onKey(e), true)
+    document.addEventListener('mousedown', (e) => e.isTrusted && (this.lastInput = 'mouse'), true)
     on('vault.changed', (ev) => this.onVaultChanged(ev))
-    on('menu', (ev) => this.run(ev.command))
+    on('menu', (ev) => this.onMenu(ev))
     on('openNote', (ev) => this.openTitle(ev.title))
     on('vault.opened', () => this.loadVault())
     window.addEventListener('pagehide', () => this.save())
     window.addEventListener('blur', () => this.save())
+    await this.loadKeys()
     await this.loadVault()
+  }
+
+  // ---- キー ----
+
+  async loadKeys() {
+    const r = await call('keys.get').catch(() => null)
+    this.keymap = new Keymap(r && r.overrides ? r.overrides : {})
+    this.keysChanged()
+  }
+
+  /** 割り当てを入れ替えて、この Mac に覚えさせる */
+  async setKeymap(next) {
+    this.keymap = next.clone()
+    await call('keys.set', { overrides: this.keymap.overrides })
+    this.keysChanged()
+  }
+
+  /** 割り当てが変わった: Mac のメニューと、ボタンの説明に反映する */
+  keysChanged() {
+    call('keys.menu', { menus: this.keymap.menuSpec() }).catch(() => {})
+    this.refreshKeyLabels()
+  }
+
+  refreshKeyLabels() {
+    for (const el of document.querySelectorAll('[data-cmd]')) {
+      const cmd = commandById(el.dataset.cmd)
+      if (!cmd) continue
+      const key = this.keymap.short(cmd.id)
+      el.title = (el.dataset.label || cmd.title.replace(/…$/, '')) + (key ? `（${key}）` : '')
+      const kbd = el.querySelector('kbd')
+      if (kbd) kbd.textContent = key
+    }
   }
 
   buildChrome() {
     this.el = {
-      sidebarBtn: h('button.iconbtn', { 'aria-label': '一覧を出す・しまう', title: '一覧（⌘⇧L）', onclick: () => this.run('sidebar') }, icon('sidebar')),
-      backBtn: h('button.iconbtn', { 'aria-label': '戻る', title: '戻る（⌘[）', onclick: () => this.run('back') }, icon('back')),
-      fwdBtn: h('button.iconbtn', { 'aria-label': '進む', title: '進む（⌘]）', onclick: () => this.run('forward') }, icon('forward')),
-      homeBtn: h('button.iconbtn', { 'aria-label': 'ホーム', title: 'ホーム（⌘⇧H）', onclick: () => this.run('home') }, icon('home')),
+      sidebarBtn: h('button.iconbtn', { 'aria-label': '一覧を出す・しまう', dataset: { cmd: 'sidebar' }, onclick: () => this.run('sidebar') }, icon('sidebar')),
+      backBtn: h('button.iconbtn', { 'aria-label': '戻る', dataset: { cmd: 'back' }, onclick: () => this.run('back') }, icon('back')),
+      fwdBtn: h('button.iconbtn', { 'aria-label': '進む', dataset: { cmd: 'forward' }, onclick: () => this.run('forward') }, icon('forward')),
+      homeBtn: h('button.iconbtn', { 'aria-label': 'ホーム', dataset: { cmd: 'home' }, onclick: () => this.run('home') }, icon('home')),
       saveState: h('span.savestate', { role: 'status' }),
-      graphBtn: h('button.iconbtn', { 'aria-label': 'つながりの図', title: 'つながりの図（⌘⇧G）', onclick: () => this.run('graph') }, icon('graph')),
-      paneBtn: h('button.iconbtn', { 'aria-label': '右ペインを出す・しまう', title: 'Claude（⌘J）', onclick: () => this.run('pane') }, icon('pane')),
+      graphBtn: h('button.iconbtn', { 'aria-label': 'つながりの図', dataset: { cmd: 'graph' }, onclick: () => this.run('graph') }, icon('graph')),
+      paneBtn: h('button.iconbtn', { 'aria-label': '右ペインを出す・しまう', dataset: { cmd: 'pane' }, onclick: () => this.run('pane') }, icon('pane')),
       sidebar: h('aside.sidebar', { 'aria-label': 'ノートの一覧', hidden: !this.sidebarOpen }),
       view: h('div.scroll'),
       devpane: h('aside.devpane', { hidden: true }),
@@ -74,14 +123,14 @@ class App {
       'header.topbar',
       null,
       this.el.sidebarBtn,
-      this.el.backBtn,
-      this.el.fwdBtn,
+      h('div.nav', null, this.el.backBtn, this.el.fwdBtn),
       this.el.homeBtn,
-      h('div.mid', null, h('button.searchpill', { onclick: () => this.run('switcher') }, h('span', null, 'ノートを開く・作る'), h('kbd', null, '⌘K'))),
+      h('div.mid'),
       this.el.saveState,
-      h('button.iconbtn', { 'aria-label': '新しいノート', title: '新しいノート（⌘N）', onclick: () => this.run('new') }, icon('plus')),
+      h('button.iconbtn', { 'aria-label': '新しいノート', dataset: { cmd: 'new' }, onclick: () => this.run('new') }, icon('plus')),
+      h('button.searchpill', { dataset: { cmd: 'switcher' }, onclick: () => this.run('switcher') }, icon('search'), h('span', null, 'ノートを開く・作る'), h('kbd', null, '⌘K')),
       this.el.graphBtn,
-      h('button.btn.primary', { title: '公開する（⌘⇧U）', onclick: () => this.run('publish') }, '公開する'),
+      h('button.btn', { dataset: { cmd: 'publish' }, onclick: () => this.run('publish') }, '公開する'),
       this.el.paneBtn,
     )
     if (isNative) {
@@ -96,6 +145,7 @@ class App {
     }
     const root = document.getElementById('app')
     add(clear(root), top, h('div.body', null, this.el.sidebar, h('main.stage', null, this.el.view), this.el.devpane))
+    this.refreshKeyLabels()
   }
 
   // ---- 保管庫 ----
@@ -155,6 +205,7 @@ class App {
       h(
         'div.welcome',
         null,
+        h('div.appmark', null, icon('garden')),
         h('h1', null, 'mygarden'),
         h('p', null, 'ノートを入れたフォルダ（保管庫）を選ぶと、そこにある Markdown のノートを開いて書けます。Obsidian の保管庫も、そのまま開けます。'),
         error ? h('p.propserror', null, error) : null,
@@ -206,6 +257,7 @@ class App {
     renderHome(this, this.el.view)
     this.el.view.scrollTop = 0
     this.afterNavigate()
+    this.settleFocus()
   }
 
   async openNote(path, { push = true, focus = false } = {}) {
@@ -276,6 +328,46 @@ class App {
     this.el.view.scrollTop = 0
     if (focus) this.noteView.focusBody()
     this.afterNavigate()
+    if (!focus) this.settleFocus()
+  }
+
+  renderSide() {
+    keepFocus(this.el.sidebar, 'button.sideitem', () => renderSidebar(this, this.el.sidebar))
+  }
+
+  /** キーで移ってきたのに、居た場所が画面から消えていたら、本文（ホームではカード）へ入る */
+  settleFocus() {
+    if (this.lastInput !== 'key' || openPop.current) return
+    const a = document.activeElement
+    if (a && a !== document.body && a.isConnected) return
+    this.focusBody()
+  }
+
+  /** 左の一覧へ移る。しまってあれば、出してから移る */
+  focusList() {
+    if (!this.vault) return
+    if (!this.sidebarOpen) {
+      this.sidebarOpen = true
+      localStorage.setItem('mygarden.sidebar', '1')
+      this.refreshChrome()
+    }
+    focusFirst(this.el.sidebar, 'button.sideitem', 'button.sideitem.is-current')
+  }
+
+  /**
+   * 本文へ移る。ホームでは、カードへ。
+   * @param {{cycle?: boolean}} [opt] cycle: もう本文に居るときは、関連ノート、題名、本文の順に進む
+   */
+  focusBody({ cycle = false } = {}) {
+    const view = this.el.view
+    const a = document.activeElement
+    if (this.noteView) {
+      if (cycle && a && a.closest('.editor')) return focusFirst(view.querySelector('.related'), 'button') || this.noteView.focusTitle()
+      if (cycle && a && a.closest('.related')) return this.noteView.focusTitle()
+      return this.noteView.focusBody()
+    }
+    if (a && a.closest('.homegrid')) return
+    return focusFirst(view, 'button.homecard') || focusFirst(view, 'button')
   }
 
   destroyNoteView() {
@@ -297,7 +389,7 @@ class App {
     this.el.graphBtn.disabled = !has
     this.el.sidebarBtn.classList.toggle('is-on', this.sidebarOpen)
     this.el.sidebar.hidden = !this.sidebarOpen || !has
-    if (has && this.sidebarOpen) renderSidebar(this, this.el.sidebar)
+    if (has && this.sidebarOpen) this.renderSide()
     this.setSaveState('')
   }
 
@@ -328,6 +420,15 @@ class App {
     this.saveTimer = setTimeout(() => this.save(), 700)
   }
 
+  /** 書きかけが、書き終わるまで待つ（すぐあとで、保存した中身を使うとき） */
+  async saveNow() {
+    const c = this.current
+    for (let i = 0; c && (c.dirty || c.saving) && !c.conflict && i < 100; i++) {
+      await this.save()
+      if (c.saving || c.dirty) await new Promise((r) => setTimeout(r, 30))
+    }
+  }
+
   async save() {
     const c = this.current
     clearTimeout(this.saveTimer)
@@ -338,7 +439,8 @@ class App {
     }
     c.saving = true
     c.dirty = false
-    let yamlText = c.yamlText
+    const yamlBefore = c.yamlText
+    let yamlText = yamlBefore
     try {
       if (yamlText != null && 'updated_at' in readProps(yamlText).props) yamlText = setProps(yamlText, { updated_at: formatDateTime() })
     } catch {}
@@ -355,12 +457,13 @@ class App {
       }
       const created = !this.garden.get(c.path)
       c.mtime = res.mtime
-      c.yamlText = yamlText
+      // 書いている間に、メタ情報が変えられていたら（公開の切り替えなど）、新しいほうを残す。次の保存で書かれる
+      if (c.yamlText === yamlBefore) c.yamlText = yamlText
       this.garden.setNote(c.path, text, { mtime: res.mtime, ctime: c.ctime || res.mtime, size: text.length })
       if (this.current === c) {
         this.setSaveState(c.dirty ? '書いている…' : '保存した')
         this.noteView?.afterSave(created)
-        if (this.sidebarOpen) renderSidebar(this, this.el.sidebar)
+        if (this.sidebarOpen) this.renderSide()
       }
     } catch (e) {
       c.dirty = true
@@ -457,9 +560,9 @@ class App {
       touched = true
     }
     if (!touched) return
-    if (this.where && this.where.kind === 'home') renderHome(this, this.el.view)
+    if (this.where && this.where.kind === 'home') keepFocus(this.el.view, 'button.homecard', () => renderHome(this, this.el.view))
     else this.noteView?.afterSave(true)
-    if (this.sidebarOpen) renderSidebar(this, this.el.sidebar)
+    if (this.sidebarOpen) this.renderSide()
   }
 
   // ---- メタ情報 ----
@@ -512,6 +615,29 @@ class App {
       if (info.url) out.push({ src: it.src, ...info })
     }
     return out
+  }
+
+  /**
+   * ノートの写真を、出す・出さないに切り替える。開いていないノートでもよい（公開の確認の画面が使う）。
+   * 書き換えるのは、ノートの頭の `public_images` だけ。
+   */
+  async setImagePublic(note, src, on) {
+    const c = this.current
+    if (c && !c.draft && c.path === note.path) {
+      if (this.imageInfo(src).isPublic !== on) this.togglePublicImage(src)
+      return this.saveNow()
+    }
+    const f = await call('vault.read', { path: note.path })
+    const s = splitNote(f.text)
+    const resolved = this.garden.resolveImage(note, src)
+    const list = asList(readProps(s.yamlText).props.public_images)
+    const has = list.includes(src) || (resolved && list.includes(resolved))
+    if (has === on) return
+    const next = on ? [...list, src] : list.filter((x) => x !== src && x !== resolved)
+    const yamlText = setProps(s.yamlText, { public_images: next.length ? next : undefined })
+    const text = joinNote({ yamlText, gap: s.gap, body: s.body })
+    const res = await call('vault.write', { path: note.path, text, baseMtime: f.mtime })
+    this.garden.setNote(note.path, text, { mtime: res.mtime, ctime: f.ctime || res.mtime, size: text.length })
   }
 
   togglePublicImage(src) {
@@ -627,7 +753,7 @@ class App {
     else pins.push(c.title)
     await this.saveConfig()
     this.noteView?.metaChanged()
-    if (this.sidebarOpen) renderSidebar(this, this.el.sidebar)
+    if (this.sidebarOpen) this.renderSide()
   }
 
   async trashCurrent() {
@@ -676,50 +802,77 @@ class App {
 
   // ---- 操作 ----
 
-  async run(name) {
-    const need = (fn) => (this.vault ? fn() : undefined)
+  /**
+   * 操作を行う。
+   * @param {string} name 操作の名前（core/keys.js の台帳にあるもの）
+   * @param {{from?: string, viaKey?: boolean}} [opt] from: キーを押したときに居た場所（main・claude・browser・address）
+   */
+  async run(name, { from = 'main', viaKey = false } = {}) {
+    const wasHinting = hints.active()
+    hints.stop()
+    const cmd = commandById(name)
+    if (cmd) {
+      if (cmd.need === 'vault' && !this.vault) return
+      if (cmd.need === 'note' && !this.current) return toast('ノートを開いているときに使えます')
+    }
+    // 右ペインに居るときに、こちらの画面で受ける操作は、先にこちらへ移る
+    if (from !== 'main' && isNative && !STAY.has(name)) await call('pane.focus', { target: 'main' }).catch(() => {})
     switch (name) {
       case 'switcher':
       case 'search':
-        return need(() => openPalette(this, ''))
+        return openPalette(this, '')
       case 'palette':
         return openPalette(this, '>')
       case 'new':
-        return need(() => this.newNote())
+        return this.newNote()
       case 'home':
-        return need(() => this.openHome())
+        return this.openHome()
       case 'sidebar':
         this.sidebarOpen = !this.sidebarOpen
         localStorage.setItem('mygarden.sidebar', this.sidebarOpen ? '1' : '0')
-        return this.refreshChrome()
+        this.refreshChrome()
+        // 居た一覧をしまったら、本文へ戻る
+        if (!this.sidebarOpen && (!document.activeElement || document.activeElement === document.body)) this.focusBody()
+        return
       case 'pane':
         return this.togglePane('claude')
       case 'browser':
         return this.togglePane('browser')
       case 'graph':
-        return need(() => openGraph(this))
+        return openGraph(this)
       case 'back':
         return this.go(-1)
       case 'forward':
         return this.go(1)
       case 'publish':
-        return need(async () => {
-          await this.save()
-          openPublish(this)
-        })
+        await this.saveNow()
+        return openPublish(this)
       case 'help':
         return openHelp(this)
       case 'settings':
         return openSettings(this)
       case 'pin':
-        return this.togglePin()
+        await this.togglePin()
+        return toast(this.isPinned(this.current.title) ? 'ピン留めした' : 'ピン留めを外した')
       case 'trash':
         return this.trashCurrent()
       case 'togglePublish': {
-        if (!this.current) return
         const on = !!this.currentProps().props.publish
-        if (this.setProps({ publish: !on })) this.noteView?.metaChanged()
-        return
+        if (!this.setProps({ publish: !on })) return
+        this.noteView?.metaChanged()
+        return toast(on ? 'このノートを非公開にした' : 'このノートを公開にした')
+      }
+      case 'toggleImage': {
+        const src = this.noteView?.editor.imageAt()
+        if (!src) return toast('カーソルのある行に、写真がありません')
+        if (!this.imageInfo(src).canPublish) return toast('保管庫の中に無い写真は、公開を切り替えられません')
+        this.togglePublicImage(src)
+        return toast(this.imageInfo(src).isPublic ? '公開する写真にした' : '非公開の写真に戻した')
+      }
+      case 'quote': {
+        const text = this.noteView ? this.noteView.editor.selectionText().trim().slice(0, 8000) : ''
+        if (!isNative) return this.el.devpane.hidden ? this.togglePane('claude') : undefined
+        return call('claude.quote', { text }).catch(() => {})
       }
       case 'reload':
         return this.loadVault()
@@ -734,8 +887,26 @@ class App {
         return call('app.openSample')
           .then(() => this.resetAndLoad())
           .catch((e) => toast(e.message, { error: true }))
+      case 'hints':
+        // 札は、キーを押したときに居た画面に出す
+        if (from === 'claude' || from === 'browser') return call('pane.hints', { target: from }).catch(() => {})
+        if (from === 'address' || wasHinting) return
+        return hints.start({ extra: HINT_EXTRA })
+      case 'focusList':
+        return this.focusList()
       case 'focusBody':
-        return this.noteView?.focusBody()
+        return this.focusBody({ cycle: viaKey && from === 'main' })
+      case 'focusPane':
+        if (isNative) return call('pane.focus', { target: 'pane' }).catch(() => {})
+        if (this.el.devpane.hidden) this.togglePane('claude')
+        return this.el.devpane.querySelector('iframe')?.focus()
+      case 'browserAddress':
+      case 'browserReload':
+      case 'browserBack':
+      case 'browserForward':
+      case 'browserExternal':
+        if (!isNative) return toast('ブラウザの右ペインは、Mac のアプリで動く')
+        return call('browser.do', { action: name.slice(7).toLowerCase() }).catch(() => {})
     }
   }
 
@@ -748,47 +919,65 @@ class App {
     await this.loadVault()
   }
 
+  /** 操作の一覧（⌘P）に並べるもの。開いているノートの操作を、先に置く */
   commands() {
     const c = this.current
-    const list = [
-      { name: 'ホームへ', key: '⌘⇧H', run: 'home' },
-      { name: '新しいノート', key: '⌘N', run: 'new' },
-      { name: 'ノートを開く・探す', key: '⌘K', run: 'switcher' },
-      { name: '一覧を出す・しまう', key: '⌘⇧L', run: 'sidebar' },
-      { name: '右ペイン: Claude', key: '⌘J', run: 'pane' },
-      { name: '右ペイン: ブラウザ', key: '⌘⇧B', run: 'browser' },
-      { name: 'つながりの図', key: '⌘⇧G', run: 'graph' },
-      { name: '公開する（確認の画面へ）', key: '⌘⇧U', run: 'publish' },
-      { name: '設定', key: '⌘,', run: 'settings' },
-      { name: 'キーの一覧', key: '⌘/', run: 'help' },
-      { name: '保管庫を選ぶ', key: '⌘⇧O', run: 'openVault' },
-      { name: '保管庫を読み直す', key: '', run: 'reload' },
-    ]
-    if (c) {
-      const on = !!this.currentProps().props.publish
-      list.unshift(
-        { name: on ? 'このノートを非公開にする' : 'このノートを公開にする', key: '', run: 'togglePublish' },
-        { name: this.isPinned(c.title) ? 'ピン留めを外す' : 'ピン留めする', key: '', run: 'pin' },
-        { name: 'このノートを Finder で見せる', key: '', run: 'reveal' },
-        { name: 'このノートをごみ箱へ入れる', key: '', run: 'trash' },
-      )
+    const note = []
+    const rest = []
+    for (const cmd of COMMANDS) {
+      if (cmd.id === 'palette') continue
+      if (cmd.need === 'vault' && !this.vault) continue
+      if (cmd.need === 'note' && !c) continue
+      let name = cmd.title.replace(/…$/, '')
+      if (cmd.id === 'togglePublish') name = this.currentProps().props.publish ? 'このノートを非公開にする' : 'このノートを公開にする'
+      if (cmd.id === 'pin') name = this.isPinned(c.title) ? 'ピン留めを外す' : 'ピン留めする'
+      ;(cmd.need === 'note' ? note : rest).push({ name, key: this.keymap.label(cmd.id), run: cmd.id })
     }
-    return list
+    return [...note, ...rest]
+  }
+
+  /** Mac のメニュー（と、右ペインに居るときのキー）から来た操作 */
+  onMenu(ev) {
+    const from = ev.from || 'main'
+    let id = ev.command
+    // 同じキーに、居る場所ごとに別の操作が付いていることがある。キーで来たときは、居る場所に合うほうを選ぶ
+    if (ev.viaKey && ev.key) id = this.keymap.resolve(ev.key, from === 'browser' || from === 'address' ? 'browser' : 'app')
+    if (!id) return
+    if (ev.viaKey) this.lastInput = 'key'
+    if (openPop.current && !KEEP_POP.has(id)) closePop()
+    this.run(id, { from, viaKey: !!ev.viaKey })
   }
 
   onKey(e) {
-    const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey
-    if (!mod || e.altKey) return
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
-    const s = e.shiftKey
-    let cmd = null
-    if (!s) cmd = { k: 'switcher', o: 'switcher', n: 'new', j: 'pane', '[': 'back', ']': 'forward', p: 'palette', '/': 'help', ',': 'settings' }[k]
-    else cmd = { h: 'home', l: 'sidebar', b: 'browser', g: 'graph', f: 'search', u: 'publish', o: 'openVault' }[k]
-    if (!cmd) return
+    // 日本語の変換の途中のキーには、触れない
+    if (e.isComposing || e.keyCode === 229) return
+    const key = keyFromEvent(e, isMac)
+    if (!key) return
+    if (e.isTrusted) this.lastInput = 'key'
+    if (key === 'escape') return this.onEscape(e)
+    if (NAV_KEYS.has(key)) {
+      if (moveFocus(key)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      return
+    }
+    const id = this.keymap.resolve(key, 'app')
+    if (!id) return
     e.preventDefault()
     e.stopPropagation()
-    if (openPop.current && cmd !== 'switcher' && cmd !== 'palette' && cmd !== 'search') closePop()
-    this.run(cmd)
+    if (openPop.current && !KEEP_POP.has(id)) closePop()
+    this.run(id, { viaKey: true })
+  }
+
+  /** Esc: どこに居ても、本文へ戻る */
+  onEscape(e) {
+    // 重ねた窓は、自分で閉じる。本文と題名は、自分の Esc の働き（候補を閉じる、題名を元に戻す）を持つ
+    if (openPop.current) return
+    const a = document.activeElement
+    if (a && a.closest && (a.closest('.editor') || a.matches('textarea.title'))) return
+    e.preventDefault()
+    this.focusBody()
   }
 }
 

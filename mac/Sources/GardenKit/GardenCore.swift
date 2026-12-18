@@ -18,6 +18,12 @@ public protocol GardenHost: AnyObject {
     func pickVault(completion: @escaping (URL?) -> Void)
     func dragWindow()
     func zoomWindow()
+    /// 文字を打つ先を移す。main: ノートの画面、pane: 右ペイン（いまのタブ）、claude・browser: そのタブ、address: ブラウザのアドレス欄
+    func focusArea(_ target: String)
+    /// 右ペインのブラウザを動かす。address・reload・back・forward・external
+    func browserAction(_ action: String)
+    /// 押せる所の札を、右ペインの側（claude・browser）に出す
+    func showHints(in target: String)
 }
 
 public final class GardenCore: NSObject, WKScriptMessageHandlerWithReply, WKScriptMessageHandler {
@@ -33,6 +39,12 @@ public final class GardenCore: NSObject, WKScriptMessageHandlerWithReply, WKScri
     public var ephemeral = false
     /// 画面の中で起きた失敗を受け取る（確かめるための道具が使う）
     public var logHandler: ((String) -> Void)?
+    /// 画面が、メニューに並べる操作とキーを知らせてきたとき
+    public var onMenuSpec: (([[String: Any]]) -> Void)?
+    /// 最後に知らせてきたメニューの中身
+    public private(set) var menuSpec: [[String: Any]] = []
+    /// Claude のページへ渡す、引用の文（ページが取りに来るまで持っておく）
+    private var pendingQuote = ""
 
     private var watcher: VaultWatcher?
     private var context: [String: Any] = ["title": NSNull(), "path": NSNull()]
@@ -42,7 +54,7 @@ public final class GardenCore: NSObject, WKScriptMessageHandlerWithReply, WKScri
     private lazy var scheme = GardenSchemeHandler(core: self)
 
     /// Claude のペインから呼べる働き
-    private static let claudeMethods: Set<String> = ["claude.send", "claude.stop", "pane.getContext", "app.openNote", "app.openURL", "app.openExternal"]
+    private static let claudeMethods: Set<String> = ["claude.send", "claude.stop", "claude.takeQuote", "pane.getContext", "app.openNote", "app.openURL", "app.openExternal", "app.focusMain"]
 
     public init(webDir: URL, sampleDir: URL?, supportDir: URL, prefs: Prefs = Prefs()) {
         self.webDir = webDir
@@ -86,6 +98,8 @@ public final class GardenCore: NSObject, WKScriptMessageHandlerWithReply, WKScri
     public func makeWebView(_ pane: Pane) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(scheme, forURLScheme: "garden")
+        // Tab で、入力欄だけでなく、ボタンやリンクもたどれるようにする
+        config.preferences.tabFocusesLinks = true
         if ephemeral { config.websiteDataStore = .nonPersistent() }
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "garden")
         if logHandler != nil {
@@ -308,6 +322,43 @@ public final class GardenCore: NSObject, WKScriptMessageHandlerWithReply, WKScri
             answer(reply) { context }
         case "pane.show":
             host?.showPane(tab: p["tab"] as? String ?? "claude", toggle: p["toggle"] as? Bool ?? false)
+            answer(reply) { [String: Any]() }
+        case "pane.focus":
+            host?.focusArea(p["target"] as? String ?? "main")
+            answer(reply) { [String: Any]() }
+        case "pane.hints":
+            host?.showHints(in: p["target"] as? String ?? "claude")
+            answer(reply) { [String: Any]() }
+        case "browser.do":
+            host?.browserAction(p["action"] as? String ?? "")
+            answer(reply) { [String: Any]() }
+        case "keys.get":
+            answer(reply) { ["overrides": prefs.keyOverrides] }
+        case "keys.set":
+            var next: [String: [String]] = [:]
+            for (id, keys) in p["overrides"] as? [String: Any] ?? [:] {
+                if let list = keys as? [String] { next[id] = list }
+            }
+            prefs.keyOverrides = next
+            answer(reply) { [String: Any]() }
+        case "keys.menu":
+            menuSpec = p["menus"] as? [[String: Any]] ?? []
+            onMenuSpec?(menuSpec)
+            answer(reply) { [String: Any]() }
+        case "claude.quote":
+            // 右ペインの Claude を出して、選んだ文を入力欄へ渡す。ページは、知らせを受けてから文を取りに来る
+            pendingQuote = p["text"] as? String ?? ""
+            host?.focusArea("claude")
+            emit(.claude, "quote")
+            answer(reply) { [String: Any]() }
+        case "claude.takeQuote":
+            let text = pendingQuote
+            pendingQuote = ""
+            answer(reply) { ["text": text] }
+        case "app.focusMain":
+            // 右ペインから、ノートの本文へ戻る
+            host?.focusArea("main")
+            emit(.main, "menu", ["command": "focusBody", "from": "claude"])
             answer(reply) { [String: Any]() }
         case "window.drag":
             host?.dragWindow()

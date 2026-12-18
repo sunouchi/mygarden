@@ -1,6 +1,6 @@
 // 公開の確認の画面。出るもの・出ないものを並べて見せ、押したときだけ書き出す。
 
-import { h, add, clear, openPop, toast, icon } from './dom.js'
+import { h, add, clear, openPop, toast, icon, isComposingKey } from './dom.js'
 import { call, fileURL } from '../bridge.js'
 import { planSite, buildSite } from '../core/site.js'
 
@@ -27,23 +27,92 @@ export async function openPublish(app) {
     const r = await call('garden.readFile', { name: 'published.json' })
     previous = r.text ? JSON.parse(r.text) : null
   } catch {}
-  const plan = planSite({ garden: app.garden, previous })
-  const by = (state) => plan.notes.filter((e) => e.state === state)
-  const fresh = by('new')
-  const changed = by('changed')
-  const same = by('same')
+  // 写真を切り替えると、出るものが変わる。そのたびに、数え直す
+  let plan, fresh, changed, same
+  const replan = () => {
+    plan = planSite({ garden: app.garden, previous })
+    const by = (state) => plan.notes.filter((e) => e.state === state)
+    fresh = by('new')
+    changed = by('changed')
+    same = by('same')
+  }
+  replan()
+  let stage = 'plan'
 
   const content = h('div.content')
   const footer = h('footer')
+  // ⌘Enter: 確認の画面から、そのまま公開する（書き出す）
+  const onKey = (e) => {
+    if (isComposingKey(e) || stage !== 'plan') return
+    // 矢印: まだ写真に居なければ、はじめの写真へ入る
+    if (/^Arrow/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const a = document.activeElement
+      const first = content.querySelector('[data-nav]')
+      if (first && !(a && a.matches && a.matches('[data-nav]')) && !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) {
+        e.preventDefault()
+        e.stopPropagation()
+        first.focus()
+      }
+      return
+    }
+    if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (plan.notes.length || plan.removed.length) go(!!canDeploy)
+  }
+  document.addEventListener('keydown', onKey, true)
   const pop = openPop(
-    [h('header', null, h('h1', null, '公開の確認'), h('button.iconbtn', { 'aria-label': '閉じる', onclick: () => pop.close() }, icon('close'))), content, footer],
-    { cls: 'wide' },
+    [h('header', null, h('h1', null, '公開する前の確認'), h('button.iconbtn', { 'aria-label': '閉じる', onclick: () => pop.close() }, icon('close'))), content, footer],
+    { cls: 'wide', onClose: () => document.removeEventListener('keydown', onKey, true) },
   )
 
-  const noteRow = (e, label, cls = '') =>
-    h('li', null, h('span.grow', null, e.note ? e.note.title : e.title), h('span.mono', { style: { fontSize: '11px', color: 'var(--sub)' } }, (app.config.site.basePath || '/notes/') + e.slug + '/'), h('span.badge' + cls, null, label))
+  // ノートは札で並べる。札に指を置くと、出る場所（URL）が見える
+  const chip = (e) => h('span.chip', { title: (app.config.site.basePath || '/notes/') + e.slug + '/' }, e.note ? e.note.title : e.title)
+  const planRow = (cls, label, list, { chips = true } = {}) =>
+    h(
+      'div.planrow' + cls,
+      null,
+      h('span.what', null, h('span', null, label), h('b', null, String(list.length))),
+      h('span.chips', null, !chips ? null : list.length ? list.map(chip) : h('span.none', null, 'なし')),
+    )
+  // 写真は、押す（Space・Enter）と、出す・出さないが切り替わる。矢印で、写真の間を動ける
+  let busy = false
+  const flip = async (im, off) => {
+    if (busy) return
+    busy = true
+    try {
+      await app.setImagePublic(im.note, im.src, off)
+    } catch (e) {
+      busy = false
+      return toast('写真を切り替えられなかった: ' + (e.message ?? e), { error: true })
+    }
+    busy = false
+    replan()
+    showPlan()
+    const id = im.note.path + '\n' + im.path
+    const next = [...content.querySelectorAll('[data-nav]')].find((el) => el.dataset.nav === id)
+    if (next) next.focus()
+  }
   const photo = (im, off) =>
-    h('div.photo' + (off ? '.off' : ''), { style: { backgroundImage: `url("${fileURL(im.path)}")` }, title: im.path }, h('span', null, im.note.title))
+    h(
+      'figure.photo' + (off ? '.off' : ''),
+      {
+        title: `${im.path}（押すと、${off ? '出す' : '出さない'}に切り替わる）`,
+        tabindex: '0',
+        role: 'switch',
+        'aria-checked': String(!off),
+        'aria-label': `${im.note.title} の写真 ${im.path.split('/').pop()}。いまは、${off ? '出ない' : '出る'}`,
+        dataset: { nav: im.note.path + '\n' + im.path },
+        onclick: () => flip(im, off),
+        onkeydown: (e) => {
+          if ((e.key !== ' ' && e.key !== 'Enter') || e.metaKey || e.ctrlKey || e.altKey || isComposingKey(e)) return
+          e.preventDefault()
+          flip(im, off)
+        },
+      },
+      h('div.pic', { style: { backgroundImage: `url("${fileURL(im.path)}")` } }),
+      h('figcaption', null, im.note.title),
+    )
 
   const target =
     deploy.kind === 'cloudflare-pages'
@@ -60,33 +129,49 @@ export async function openPublish(app) {
   const canDeploy = (deploy.kind === 'cloudflare-pages' && deploy.project) || (deploy.kind === 'command' && deploy.command)
 
   const showPlan = () => {
-    add(clear(content), 
+    stage = 'plan'
+    add(clear(content),
+      h('p.dest', null, h('span', null, '公開先'), h('span.mono', null, target)),
       h(
-        'div.nums',
+        'div.box',
         null,
-        h('div', null, h('b', null, String(fresh.length)), h('span', null, '新しく出るノート')),
-        h('div', null, h('b', null, String(changed.length)), h('span', null, '中身が変わるノート')),
-        h('div', null, h('b', null, String(plan.removed.length)), h('span', null, '取り下げるノート')),
-        h('div.off', null, h('b', null, String(same.length)), h('span', null, 'そのままのノート')),
+        planRow('.is-new', '新しく出るノート', fresh),
+        planRow('.is-changed', '変わるノート', changed),
+        planRow('.is-removed', '取り下げるノート', plan.removed),
+        planRow('.is-same', 'そのままのノート', same, { chips: false }),
       ),
       fresh.length + changed.length + plan.removed.length
-        ? h('ul.plist', null, fresh.map((e) => noteRow(e, '新しく出る')), changed.map((e) => noteRow(e, '変わる')), plan.removed.map((e) => noteRow(e, '取り下げる', '.warn')))
+        ? null
         : h('p.note-small', null, plan.notes.length ? '前に公開したときから、変わったノートはありません。' : '公開の印を付けたノートが、まだありません。ノートの頭の「公開」を入にすると、ここに出ます。'),
-      h('p.label', null, `出る写真 — ${plan.images.out.length} 枚（付帯情報を消して出す）`),
-      plan.images.out.length ? h('div.photos', null, plan.images.out.map((im) => photo(im, false))) : h('p.note-small', null, '出る写真はありません。'),
-      h('p.label', null, `出ない写真 — ${plan.images.withheld.length} 枚（公開するノートの中にあるが、外には出ない）`),
-      plan.images.withheld.length ? h('div.photos', null, plan.images.withheld.map((im) => photo(im, true))) : h('p.note-small', null, '公開するノートの中に、出ない写真はありません。'),
+      h(
+        'div.box.pubnav',
+        null,
+        h(
+          'div.photorow.is-out',
+          null,
+          h('div.what', null, h('b', null, `出る ${plan.images.out.length} 枚`), h('span', null, 'サイトに載る（付帯情報を消して出す）')),
+          h('div.photos', null, plan.images.out.length ? plan.images.out.map((im) => photo(im, false)) : h('span.none', null, '出る写真はありません。')),
+        ),
+        h(
+          'div.photorow.is-withheld',
+          null,
+          h('div.what', null, h('b', null, `出ない ${plan.images.withheld.length} 枚`), h('span', null, '非公開のまま')),
+          h('div.photos', null, plan.images.withheld.length ? plan.images.withheld.map((im) => photo(im, true)) : h('span.none', null, '公開するノートの中に、出ない写真はありません。')),
+        ),
+      ),
+      plan.images.out.length + plan.images.withheld.length ? h('p.note-small', null, '写真を押すと、出す・出さないが切り替わります（ノートの頭の「公開する写真」を書き換えます）。キーでは、矢印で選んで Space。') : null,
       h('p.note-small', null, '公開の印が無いノートは、題名も中身も出ません。公開するノートから、非公開のノートへのリンクは、文字だけになります。'),
     )
-    add(clear(footer), 
-      h('span.grow', null, target),
+    add(clear(footer),
+      h('span.grow'),
       h('button.btn', { onclick: () => pop.close() }, 'やめる'),
       canDeploy ? h('button.btn', { onclick: () => go(false) }, '書き出すだけ') : null,
-      h('button.btn.accent', { onclick: () => go(!!canDeploy), disabled: !plan.notes.length && !plan.removed.length }, canDeploy ? '公開する' : '書き出す'),
+      h('button.btn.accent', { title: '⌘↩', onclick: () => go(!!canDeploy), disabled: !plan.notes.length && !plan.removed.length }, canDeploy ? '公開する' : '書き出す'),
     )
   }
 
   const go = async (doDeploy) => {
+    stage = 'run'
     add(clear(footer), h('span.grow', null, '書き出している…'))
     const log = h('pre.log', null, '')
     const say = (line) => {

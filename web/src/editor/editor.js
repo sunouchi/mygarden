@@ -813,6 +813,24 @@ export function createEditor({ parent, doc, ctx, indentUnit = '\t' }) {
       view.focus()
     },
     isComposing: () => view.composing,
+    /** 選んでいる文 */
+    selectionText() {
+      const r = view.state.selection.main
+      return view.state.sliceDoc(r.from, r.to)
+    },
+    /** カーソルのある行（選んだ範囲の行）にある写真。カーソルの所にあれば、それを先に選ぶ */
+    imageAt() {
+      const { from, to, head } = view.state.selection.main
+      const first = view.state.doc.lineAt(from).number
+      const last = view.state.doc.lineAt(to).number
+      const found = []
+      for (let n = first; n <= last; n++) {
+        const line = view.state.doc.line(n)
+        for (const it of scanLine(line.text, line.from)) if (it.type === 'image') found.push(it)
+      }
+      const at = found.find((it) => head >= it.from && head <= it.to) ?? found[0]
+      return at ? at.src : null
+    },
     destroy: () => view.destroy(),
   }
 }

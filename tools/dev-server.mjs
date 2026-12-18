@@ -30,6 +30,8 @@ let vault = null
 let watcher = null
 let prefs = {}
 let context = { title: null, path: null }
+let keyOverrides = {}
+let quote = ''
 const clients = { main: new Set(), claude: new Set() }
 
 function useSample() {
@@ -189,6 +191,34 @@ const methods = {
   },
   'pane.getContext': () => context,
   'pane.show': () => ({}),
+  // キーの割り当て。開発用の画面では、サーバーを止めると消える
+  'keys.get': () => ({ overrides: keyOverrides }),
+  'keys.set': ({ overrides }) => {
+    keyOverrides = overrides && typeof overrides === 'object' ? overrides : {}
+    return {}
+  },
+  // Mac のアプリの殻（メニュー、右ペインとの行き来、ブラウザ）にさせること。開発用の画面には殻が無いので、何もしない
+  'keys.menu': () => ({}),
+  'pane.focus': () => ({}),
+  'pane.hints': ({ target }) => {
+    if (target === 'claude') send('claude', 'hints', {})
+    return {}
+  },
+  'browser.do': () => ({}),
+  'claude.quote': ({ text }) => {
+    quote = String(text ?? '')
+    send('claude', 'quote', {})
+    return {}
+  },
+  'claude.takeQuote': () => {
+    const text = quote
+    quote = ''
+    return { text }
+  },
+  'app.focusMain': () => {
+    send('main', 'menu', { command: 'focusBody', from: 'claude' })
+    return {}
+  },
   'app.openNote': ({ title }) => {
     send('main', 'openNote', { title: String(title ?? '') })
     return {}

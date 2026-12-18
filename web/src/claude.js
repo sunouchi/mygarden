@@ -3,7 +3,8 @@
 
 import { call, on } from './bridge.js'
 import { MarkdownIt } from '../vendor/core.js'
-import { h, add, clear, isComposingKey } from './ui/dom.js'
+import { h, add, clear, isComposingKey, icon } from './ui/dom.js'
+import './ui/hints.js'
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
@@ -62,21 +63,44 @@ const state = {
 const el = {
   log: h('div.log2', { role: 'log', 'aria-live': 'polite' }),
   ctx: h('button.ctx', { title: 'いま開いているノートを、相談に添える・添えない', onclick: () => toggleNote() }),
-  input: h('textarea', { rows: 1, placeholder: 'ノートについて相談する', 'aria-label': 'Claude への相談', spellcheck: 'false' }),
-  send: h('button.btn.accent.small', { onclick: () => submit() }, '送る'),
+  input: h('textarea', { rows: 2, placeholder: 'Claude に相談する', 'aria-label': 'Claude への相談', spellcheck: 'false' }),
+  send: h('button.send', { 'aria-label': '送る', title: '送る（Enter）', onclick: () => submit() }, icon('send')),
   stop: h('button.btn.small', { hidden: true, onclick: () => stop() }, '止める'),
   status: h('span.status'),
+}
+
+/** ノートで選んだ文を、引用として入力欄に入れる */
+async function takeQuote() {
+  const r = await call('claude.takeQuote').catch(() => null)
+  const text = r && r.text ? String(r.text).trim() : ''
+  if (text) {
+    const quoted = text
+      .split('\n')
+      .map((line) => '> ' + line)
+      .join('\n')
+    const before = el.input.value.replace(/\s+$/, '')
+    el.input.value = (before ? before + '\n\n' : '') + quoted + '\n\n'
+    fit()
+  }
+  el.input.focus()
+  el.input.setSelectionRange(el.input.value.length, el.input.value.length)
+  el.input.scrollTop = el.input.scrollHeight
 }
 
 function build() {
   const root = document.getElementById('claude')
   add(clear(root), 
-    h('header', null, h('h1', null, 'Claude'), h('span.grow'), h('button.linkbtn', { onclick: () => reset() }, '新しい相談')),
+    h('header', null, icon('lock'), h('span.readonly', null, '保管庫を読むだけ。ノートは書き換えません'), h('span.grow'), h('button.linkbtn', { onclick: () => reset() }, '新しい相談')),
     el.log,
     h('div.composer', null, el.ctx, el.input, h('div.row', null, el.status, h('span.grow'), el.stop, el.send)),
-    h('p.foot', null, 'Claude は、保管庫を読んで調べるだけです。ノートは書き換えません。'),
   )
   el.input.addEventListener('input', fit)
+  // Esc: ノートの本文へ戻る（日本語の変換の途中と、札を出しているときは、そちらの Esc）
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || isComposingKey(e) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    e.preventDefault()
+    call('app.focusMain').catch(() => {})
+  })
   el.input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) {
       e.preventDefault()
@@ -280,8 +304,16 @@ on('context', (ev) => {
   state.context = { title: ev.title ?? null, path: ev.path ?? null }
   renderContext()
 })
+// キーで右ペインへ移ってきた: 入力欄へ入る
+on('focus', () => el.input.focus())
+// ノートで選んだ文が、引用として届いた
+on('quote', () => takeQuote())
+// 押せる所に、札を出す・しまう
+on('hints', () => globalThis.__gardenHints.toggle())
 
 build()
+// 開いたばかりのときは、入力欄へ入る。届いている引用があれば、入れる
+takeQuote()
 call('pane.getContext')
   .then((c) => {
     if (c) state.context = { title: c.title ?? null, path: c.path ?? null }

@@ -218,9 +218,9 @@ export class NoteView {
       if (!tags.includes(v)) set({ tags: [...tags, v] })
     }
     const updated = props.updated_at != null ? String(props.updated_at) : c.mtime ? formatDateTime(new Date(c.mtime)) : 'まだ保存していない'
+    // 枠つきの 2 列の表: 公開・状態／種類・タグ／URL の名前・更新
     const row = (label, ...dd) => h('div', null, h('dt', null, label), h('dd', null, dd))
-    const half = (label, ...dd) => h('div.half', null, h('dt', null, label), h('dd', null, dd))
-    add(box, 
+    add(box,
       h(
         'dl.meta',
         null,
@@ -231,8 +231,7 @@ export class NoteView {
         ),
         row('状態', text('status', { placeholder: '種・芽・花など', list: app.garden.usedValues('status') })),
         row('種類', text('type', { placeholder: 'メモ・概念・人物など', list: app.garden.usedValues('type') })),
-        half('URL の名前', text('name', { mono: true, placeholder: slugFromTitle(c.title) })),
-        half(
+        row(
           'タグ',
           h(
             'div.tagline',
@@ -243,12 +242,14 @@ export class NoteView {
             tagInput,
           ),
         ),
+        row('URL の名前', text('name', { mono: true, placeholder: slugFromTitle(c.title) })),
+        row('更新', h('span.mono', null, updated)),
       ),
     )
 
     const images = app.currentImages()
     const others = Object.keys(props).filter((k) => !KNOWN.has(k))
-    const sub = h('div.subrow', null, h('span.mono', null, '更新 ' + updated))
+    const sub = h('div.subrow')
     if (images.length) {
       const pub = images.filter((i) => i.isPublic).length
       add(sub, 
@@ -313,12 +314,14 @@ export class NoteView {
     const card = (note, how) =>
       h('button.card', { onclick: () => app.openNote(note.path) }, how ? h('span.how', null, how) : null, h('span.name', null, note.title), h('span.text', null, note.excerpt))
     const missing = (m) => h('button.card.is-missing', { onclick: () => app.openTitle(m.title) }, h('span.how', null, 'まだ無いノート'), h('span.name', null, m.title))
+    // 区切りの線のあとに、小さな見出し「関連ノート」と、つながり方ごとのカード
+    add(box, h('h2', null, '関連ノート'))
     if (rel.links.length || rel.missing.length) {
-      add(box, 
+      add(box,
         h(
           'section',
           null,
-          h('h2', null, '関連ノート — リンク'),
+          h('h3', null, 'リンク'),
           h(
             'div.cards',
             null,
@@ -335,10 +338,10 @@ export class NoteView {
         : g.kind === 'tag'
           ? h('button', { onclick: () => app.openTag(g.title) }, label)
           : h('button.is-missing', { onclick: () => app.openTitle(g.title) }, label)
-      add(box, h('section', null, h('h2', null, '関連ノート — ', head, ' につながる'), h('div.cards', null, g.items.map((n) => card(n, '')))))
+      add(box, h('section', null, h('h3', null, '「', head, '」につながるノート'), h('div.cards', null, g.items.map((n) => card(n, '')))))
     }
-    if (!box.firstChild) {
-      add(box, h('section', null, h('h2', null, '関連ノート'), h('p.note-small', null, 'まだ、つながっているノートはありません。本文で [[ と打つと、ほかのノートへリンクできます。')))
+    if (!box.querySelector('section')) {
+      add(box, h('section', null, h('p.note-small', null, 'まだ、つながっているノートはありません。本文で [[ と打つと、ほかのノートへリンクできます。')))
     }
   }
 }
